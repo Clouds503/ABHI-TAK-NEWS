@@ -10,6 +10,7 @@ export type Database = {
     Tables: {
       site_settings: {
         Row: {
+          breaking_ticker_speed: number;
           description: string | null;
           icon_url: string;
           id: string;
@@ -21,6 +22,7 @@ export type Database = {
           updated_at: string;
         };
         Insert: {
+          breaking_ticker_speed?: number;
           description?: string | null;
           icon_url?: string;
           id?: string;
@@ -32,6 +34,7 @@ export type Database = {
           updated_at?: string;
         };
         Update: {
+          breaking_ticker_speed?: number;
           description?: string | null;
           icon_url?: string;
           id?: string;

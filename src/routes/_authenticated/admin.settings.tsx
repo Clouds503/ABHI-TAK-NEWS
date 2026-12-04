@@ -24,6 +24,7 @@ import {
   DEFAULT_SITE_SETTINGS,
   type SiteSettings,
 } from "@/lib/site-settings";
+import { BreakingSpeedControl } from "@/components/BreakingSpeedControl";
 
 export const Route = createFileRoute("/_authenticated/admin/settings")({
   head: () => ({
@@ -391,6 +392,14 @@ function AdminSettingsPage() {
               </div>
             </div>
           </div>
+
+          {/* Card 4: Breaking News Ticker Speed */}
+          <BreakingSpeedControl
+            value={form.breaking_ticker_speed}
+            onChange={(breaking_ticker_speed) =>
+              setForm((p) => ({ ...p, breaking_ticker_speed }))
+            }
+          />
         </div>
 
         {/* Right Column: Interactive Live Preview (5 cols) */}

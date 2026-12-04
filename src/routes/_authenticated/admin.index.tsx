@@ -32,6 +32,7 @@ import { useRealtimeReels } from "@/lib/useRealtimeReels";
 import { img, homeBanner } from "@/lib/media";
 import { useSiteSettings } from "@/lib/site-settings";
 import { uploadMedia } from "@/lib/upload";
+import { BreakingSpeedControl } from "@/components/BreakingSpeedControl";
 
 export const Route = createFileRoute("/_authenticated/admin/")({
   component: Dashboard,
@@ -691,6 +692,8 @@ function Dashboard() {
       <CityRadarQuickCard />
 
       <SiteIdentityQuickCard />
+
+      <BreakingSpeedControl className="mt-8" />
 
       <TopBannerManager />
 

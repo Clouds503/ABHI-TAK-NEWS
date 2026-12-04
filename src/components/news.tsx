@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { useI18n, timeAgo } from "@/lib/i18n";
 import { img, homeBanner } from "@/lib/media";
 import { adsQuery, categoriesQuery, type ArticleCard } from "@/lib/queries";
+import { clampTickerSpeed, useSiteSettings } from "@/lib/site-settings";
 import { cn } from "@/lib/utils";
 import { useDoubleTap } from "@/lib/useDoubleTap";
 import { HeartPop } from "@/components/HeartPop";
@@ -345,15 +346,21 @@ export function FeatureCard({ a }: { a: ArticleCard }) {
 
 export function Ticker({ items }: { items: ArticleCard[] }) {
   const { pick, t } = useI18n();
+  const { settings } = useSiteSettings();
   if (!items.length) return null;
   const list = [...items, ...items];
+  const durationSeconds = clampTickerSpeed(settings.breaking_ticker_speed);
   return (
     <div className="flex h-10 items-stretch overflow-hidden bg-ink text-ink-foreground">
       <div className="relative z-10 flex shrink-0 items-center gap-1.5 bg-primary pl-4 pr-3 text-[12px] font-bold uppercase tracking-widest text-primary-foreground">
         <span className="h-2 w-2 animate-live rounded-full bg-primary-foreground" /> {t("breaking")}
       </div>
       <div className="relative flex-1 overflow-hidden">
-        <div className="animate-ticker flex h-full w-max items-center">
+        <div
+          suppressHydrationWarning
+          className="animate-ticker flex h-full w-max items-center hover:[animation-play-state:paused]"
+          style={{ animationDuration: `${durationSeconds}s` }}
+        >
           {list.map((a, i) => (
             <Link
               key={i}

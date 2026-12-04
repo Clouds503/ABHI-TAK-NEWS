@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
+import { BreakingSpeedControl } from "@/components/BreakingSpeedControl";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { categoriesQuery } from "@/lib/queries";
@@ -419,7 +420,13 @@ function EditorPanel() {
       )}
 
       {tab === "breaking" && (
-        <div className="space-y-3">
+        <div className="space-y-4">
+          <BreakingSpeedControl
+            headlines={breakingStories
+              .map((a) => a.title_hi || a.title_en)
+              .filter((title): title is string => Boolean(title))}
+          />
+
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold">Active Breaking News Alerts</h2>
             <span className="text-xs text-muted-foreground">Displayed prominently in red at top of consumer app</span>

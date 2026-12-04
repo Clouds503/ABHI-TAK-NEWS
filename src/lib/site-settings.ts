@@ -2,6 +2,33 @@ import { queryOptions, useQuery, useMutation, useQueryClient } from "@tanstack/r
 import { supabase } from "@/integrations/supabase/client";
 import { uploadMedia } from "./upload";
 
+export const MIN_TICKER_SPEED = 10;
+export const MAX_TICKER_SPEED = 120;
+export const DEFAULT_TICKER_SPEED = 40;
+
+export const TICKER_SPEED_PRESETS = [
+  { label: "Very Fast", labelHi: "अति तेज़", seconds: 15 },
+  { label: "Fast", labelHi: "तेज़", seconds: 25 },
+  { label: "Normal", labelHi: "सामान्य", seconds: 40 },
+  { label: "Slow", labelHi: "धीमा", seconds: 65 },
+  { label: "Very Slow", labelHi: "बहुत धीमा", seconds: 95 },
+] as const;
+
+export function clampTickerSpeed(value: unknown): number {
+  const num = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(num) || num <= 0) return DEFAULT_TICKER_SPEED;
+  return Math.min(MAX_TICKER_SPEED, Math.max(MIN_TICKER_SPEED, Math.round(num)));
+}
+
+export function getTickerSpeedLabel(seconds: number): string {
+  const clamped = clampTickerSpeed(seconds);
+  if (clamped <= 18) return "Very Fast";
+  if (clamped <= 32) return "Fast";
+  if (clamped <= 50) return "Normal";
+  if (clamped <= 80) return "Slow";
+  return "Very Slow";
+}
+
 export interface SiteSettings {
   id: string;
   site_title: string;
@@ -11,6 +38,7 @@ export interface SiteSettings {
   description: string | null;
   logo_url: string;
   icon_url: string;
+  breaking_ticker_speed: number;
   updated_at?: string;
 }
 
@@ -23,6 +51,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   description: "Premier Digital Broadsheet & News Network",
   logo_url: "/pwa-192.png",
   icon_url: "/favicon.png",
+  breaking_ticker_speed: DEFAULT_TICKER_SPEED,
 };
 
 const CACHE_KEY = "abhitak_site_settings_cache";
@@ -33,7 +62,11 @@ export function getCachedSiteSettings(): SiteSettings {
     const raw = localStorage.getItem(CACHE_KEY);
     if (!raw) return DEFAULT_SITE_SETTINGS;
     const parsed = JSON.parse(raw);
-    return { ...DEFAULT_SITE_SETTINGS, ...parsed };
+    return {
+      ...DEFAULT_SITE_SETTINGS,
+      ...parsed,
+      breaking_ticker_speed: clampTickerSpeed(parsed?.breaking_ticker_speed),
+    };
   } catch {
     return DEFAULT_SITE_SETTINGS;
   }
@@ -76,6 +109,35 @@ export function applyHeadBranding(settings: Partial<SiteSettings>) {
   }
 }
 
+interface BrandingExtraJson {
+  tagline?: string;
+  tagline_hi?: string;
+  description?: string;
+  breaking_ticker_speed?: number;
+}
+
+async function fetchBrandingAdFallback() {
+  const { data: adData, error: adErr } = await supabase
+    .from("advertisements")
+    .select("*")
+    .eq("placement", "site_branding")
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (adErr || !adData) return null;
+
+  let extra: BrandingExtraJson = {};
+  if (adData.video_url) {
+    try {
+      extra = JSON.parse(adData.video_url) as BrandingExtraJson;
+    } catch {
+      // ignore parsing error
+    }
+  }
+  return { adData, extra };
+}
+
 export async function fetchSiteSettings(): Promise<SiteSettings> {
   // 1. Try querying site_settings table first
   try {
@@ -86,6 +148,19 @@ export async function fetchSiteSettings(): Promise<SiteSettings> {
       .maybeSingle();
 
     if (!error && data) {
+      const row = data as Record<string, unknown>;
+      let tickerSpeed = row["breaking_ticker_speed"];
+      if (tickerSpeed === undefined || tickerSpeed === null) {
+        try {
+          const adFallback = await fetchBrandingAdFallback();
+          if (adFallback?.extra.breaking_ticker_speed !== undefined) {
+            tickerSpeed = adFallback.extra.breaking_ticker_speed;
+          }
+        } catch {
+          // ignore fallback error
+        }
+      }
+
       const merged: SiteSettings = {
         id: data.id || "current",
         site_title: data.site_title || DEFAULT_SITE_SETTINGS.site_title,
@@ -95,6 +170,7 @@ export async function fetchSiteSettings(): Promise<SiteSettings> {
         description: data.description ?? DEFAULT_SITE_SETTINGS.description,
         logo_url: data.logo_url || DEFAULT_SITE_SETTINGS.logo_url,
         icon_url: data.icon_url || DEFAULT_SITE_SETTINGS.icon_url,
+        breaking_ticker_speed: clampTickerSpeed(tickerSpeed),
         updated_at: data.updated_at,
       };
       cacheSiteSettings(merged);
@@ -107,24 +183,9 @@ export async function fetchSiteSettings(): Promise<SiteSettings> {
 
   // 2. Fallback to advertisements table with placement 'site_branding'
   try {
-    const { data: adData, error: adErr } = await supabase
-      .from("advertisements")
-      .select("*")
-      .eq("placement", "site_branding")
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-
-    if (!adErr && adData) {
-      let extra: { tagline?: string; tagline_hi?: string; description?: string } = {};
-      if (adData.video_url) {
-        try {
-          extra = JSON.parse(adData.video_url);
-        } catch {
-          // ignore parsing error
-        }
-      }
-
+    const adFallback = await fetchBrandingAdFallback();
+    if (adFallback) {
+      const { adData, extra } = adFallback;
       const merged: SiteSettings = {
         id: "current",
         site_title: adData.title || DEFAULT_SITE_SETTINGS.site_title,
@@ -134,6 +195,7 @@ export async function fetchSiteSettings(): Promise<SiteSettings> {
         description: extra.description ?? DEFAULT_SITE_SETTINGS.description,
         logo_url: adData.image_url || DEFAULT_SITE_SETTINGS.logo_url,
         icon_url: adData.link_url || DEFAULT_SITE_SETTINGS.icon_url,
+        breaking_ticker_speed: clampTickerSpeed(extra.breaking_ticker_speed),
         updated_at: adData.created_at,
       };
       cacheSiteSettings(merged);
@@ -155,12 +217,19 @@ export async function saveSiteSettings(updated: Partial<SiteSettings>): Promise<
     ...current,
     ...updated,
     id: "current",
+    breaking_ticker_speed: clampTickerSpeed(
+      updated.breaking_ticker_speed ?? current.breaking_ticker_speed,
+    ),
     updated_at: new Date().toISOString(),
   };
 
-  // 1. Try to upsert into site_settings table
+  let persisted = false;
+  let lastError: unknown = null;
+
+  // 1. Try to upsert into site_settings table (with fallback without breaking_ticker_speed if unmigrated)
   try {
-    await supabase.from("site_settings").upsert({
+    const updatedAt = merged.updated_at ?? new Date().toISOString();
+    const basePayload = {
       id: "current",
       site_title: merged.site_title,
       site_title_hi: merged.site_title_hi,
@@ -169,9 +238,26 @@ export async function saveSiteSettings(updated: Partial<SiteSettings>): Promise<
       description: merged.description,
       logo_url: merged.logo_url,
       icon_url: merged.icon_url,
-      updated_at: merged.updated_at,
+      updated_at: updatedAt,
+    };
+
+    const { error } = await supabase.from("site_settings").upsert({
+      ...basePayload,
+      breaking_ticker_speed: merged.breaking_ticker_speed,
     });
+
+    if (!error) {
+      persisted = true;
+    } else {
+      const { error: fbError } = await supabase.from("site_settings").upsert(basePayload);
+      if (!fbError) {
+        persisted = true;
+      } else {
+        lastError = fbError;
+      }
+    }
   } catch (err) {
+    lastError = err;
     console.warn("Failed to save to site_settings table, saving to advertisements fallback", err);
   }
 
@@ -181,6 +267,7 @@ export async function saveSiteSettings(updated: Partial<SiteSettings>): Promise<
       tagline: merged.tagline,
       tagline_hi: merged.tagline_hi,
       description: merged.description,
+      breaking_ticker_speed: merged.breaking_ticker_speed,
     });
 
     const { data: existingAds } = await supabase
@@ -189,8 +276,9 @@ export async function saveSiteSettings(updated: Partial<SiteSettings>): Promise<
       .eq("placement", "site_branding")
       .limit(1);
 
-    if (existingAds && existingAds.length > 0) {
-      await supabase
+    const existingId = existingAds?.[0]?.id;
+    if (existingId) {
+      const { error: adUpdateErr } = await supabase
         .from("advertisements")
         .update({
           title: merged.site_title,
@@ -200,9 +288,11 @@ export async function saveSiteSettings(updated: Partial<SiteSettings>): Promise<
           video_url: extra,
           is_active: true,
         })
-        .eq("id", existingAds[0].id);
+        .eq("id", existingId);
+      if (!adUpdateErr) persisted = true;
+      else if (!lastError) lastError = adUpdateErr;
     } else {
-      await supabase.from("advertisements").insert({
+      const { error: adInsertErr } = await supabase.from("advertisements").insert({
         title: merged.site_title,
         advertiser: merged.site_title_hi,
         image_url: merged.logo_url,
@@ -213,9 +303,16 @@ export async function saveSiteSettings(updated: Partial<SiteSettings>): Promise<
         media_type: "image",
         is_active: true,
       });
+      if (!adInsertErr) persisted = true;
+      else if (!lastError) lastError = adInsertErr;
     }
   } catch (err) {
+    if (!lastError) lastError = err;
     console.error("Failed to sync branding to advertisements table", err);
+  }
+
+  if (!persisted && lastError) {
+    throw lastError instanceof Error ? lastError : new Error("Failed to save site settings");
   }
 
   cacheSiteSettings(merged);

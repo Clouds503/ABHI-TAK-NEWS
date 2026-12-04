@@ -9,6 +9,7 @@ import {
   Copy,
   Type,
   Megaphone,
+  Send,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -617,7 +618,7 @@ function ArticlePage() {
             {/* Copy Link Button */}
             <button
               type="button"
-              onClick={() => copyArticleLink(shareableArticle, lang)}
+              onClick={() => copyArticleLink(shareableArticle, lang ?? "hi")}
               aria-label="Copy link"
               title="Copy link"
               className="flex flex-col items-center gap-1 group cursor-pointer"
