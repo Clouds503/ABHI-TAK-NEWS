@@ -51,6 +51,7 @@ import { Route as AuthenticatedAdminUsersRouteImport } from './routes/_authentic
 import { Route as AuthenticatedAdminVillagesRouteImport } from './routes/_authenticated/admin.villages'
 import { Route as ApiPublicAutoConfirmUserRouteImport } from './routes/api/public/auto-confirm-user'
 import { Route as ApiPublicCampaignEventRouteImport } from './routes/api/public/campaign-event'
+import { Route as ApiPublicReelMediaRouteImport } from './routes/api/public/reel-media'
 import { Route as ApiPublicSyncInstagramRouteImport } from './routes/api/public/sync-instagram'
 import { Route as ApiPublicSyncYoutubeRouteImport } from './routes/api/public/sync-youtube'
 import { Route as ApiPublicUploadMediaRouteImport } from './routes/api/public/upload-media'
@@ -277,6 +278,11 @@ const ApiPublicCampaignEventRoute = ApiPublicCampaignEventRouteImport.update({
   path: '/api/public/campaign-event',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicReelMediaRoute = ApiPublicReelMediaRouteImport.update({
+  id: '/api/public/reel-media',
+  path: '/api/public/reel-media',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicSyncInstagramRoute = ApiPublicSyncInstagramRouteImport.update({
   id: '/api/public/sync-instagram',
   path: '/api/public/sync-instagram',
@@ -334,6 +340,7 @@ export interface FileRoutesByFullPath {
   '/admin/villages': typeof AuthenticatedAdminVillagesRoute
   '/api/public/auto-confirm-user': typeof ApiPublicAutoConfirmUserRoute
   '/api/public/campaign-event': typeof ApiPublicCampaignEventRoute
+  '/api/public/reel-media': typeof ApiPublicReelMediaRoute
   '/api/public/sync-instagram': typeof ApiPublicSyncInstagramRoute
   '/api/public/sync-youtube': typeof ApiPublicSyncYoutubeRoute
   '/api/public/upload-media': typeof ApiPublicUploadMediaRoute
@@ -379,6 +386,7 @@ export interface FileRoutesByTo {
   '/admin/villages': typeof AuthenticatedAdminVillagesRoute
   '/api/public/auto-confirm-user': typeof ApiPublicAutoConfirmUserRoute
   '/api/public/campaign-event': typeof ApiPublicCampaignEventRoute
+  '/api/public/reel-media': typeof ApiPublicReelMediaRoute
   '/api/public/sync-instagram': typeof ApiPublicSyncInstagramRoute
   '/api/public/sync-youtube': typeof ApiPublicSyncYoutubeRoute
   '/api/public/upload-media': typeof ApiPublicUploadMediaRoute
@@ -427,6 +435,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/villages': typeof AuthenticatedAdminVillagesRoute
   '/api/public/auto-confirm-user': typeof ApiPublicAutoConfirmUserRoute
   '/api/public/campaign-event': typeof ApiPublicCampaignEventRoute
+  '/api/public/reel-media': typeof ApiPublicReelMediaRoute
   '/api/public/sync-instagram': typeof ApiPublicSyncInstagramRoute
   '/api/public/sync-youtube': typeof ApiPublicSyncYoutubeRoute
   '/api/public/upload-media': typeof ApiPublicUploadMediaRoute
@@ -475,6 +484,7 @@ export interface FileRouteTypes {
     | '/admin/villages'
     | '/api/public/auto-confirm-user'
     | '/api/public/campaign-event'
+    | '/api/public/reel-media'
     | '/api/public/sync-instagram'
     | '/api/public/sync-youtube'
     | '/api/public/upload-media'
@@ -520,6 +530,7 @@ export interface FileRouteTypes {
     | '/admin/villages'
     | '/api/public/auto-confirm-user'
     | '/api/public/campaign-event'
+    | '/api/public/reel-media'
     | '/api/public/sync-instagram'
     | '/api/public/sync-youtube'
     | '/api/public/upload-media'
@@ -567,6 +578,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/villages'
     | '/api/public/auto-confirm-user'
     | '/api/public/campaign-event'
+    | '/api/public/reel-media'
     | '/api/public/sync-instagram'
     | '/api/public/sync-youtube'
     | '/api/public/upload-media'
@@ -595,6 +607,7 @@ export interface RootRouteChildren {
   NewsIndexRoute: typeof NewsIndexRoute
   ApiPublicAutoConfirmUserRoute: typeof ApiPublicAutoConfirmUserRoute
   ApiPublicCampaignEventRoute: typeof ApiPublicCampaignEventRoute
+  ApiPublicReelMediaRoute: typeof ApiPublicReelMediaRoute
   ApiPublicSyncInstagramRoute: typeof ApiPublicSyncInstagramRoute
   ApiPublicSyncYoutubeRoute: typeof ApiPublicSyncYoutubeRoute
   ApiPublicUploadMediaRoute: typeof ApiPublicUploadMediaRoute
@@ -896,6 +909,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicCampaignEventRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/reel-media': {
+      id: '/api/public/reel-media'
+      path: '/api/public/reel-media'
+      fullPath: '/api/public/reel-media'
+      preLoaderRoute: typeof ApiPublicReelMediaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/sync-instagram': {
       id: '/api/public/sync-instagram'
       path: '/api/public/sync-instagram'
@@ -1002,6 +1022,7 @@ const rootRouteChildren: RootRouteChildren = {
   NewsIndexRoute: NewsIndexRoute,
   ApiPublicAutoConfirmUserRoute: ApiPublicAutoConfirmUserRoute,
   ApiPublicCampaignEventRoute: ApiPublicCampaignEventRoute,
+  ApiPublicReelMediaRoute: ApiPublicReelMediaRoute,
   ApiPublicSyncInstagramRoute: ApiPublicSyncInstagramRoute,
   ApiPublicSyncYoutubeRoute: ApiPublicSyncYoutubeRoute,
   ApiPublicUploadMediaRoute: ApiPublicUploadMediaRoute,
@@ -1009,3 +1030,13 @@ const rootRouteChildren: RootRouteChildren = {
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
+
+import type { getRouter } from './router.tsx'
+import type { startInstance } from './start.ts'
+declare module '@tanstack/react-start' {
+  interface Register {
+    ssr: true
+    router: Awaited<ReturnType<typeof getRouter>>
+    config: Awaited<ReturnType<typeof startInstance.getOptions>>
+  }
+}

@@ -1,7 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   Heart,
@@ -166,6 +166,7 @@ function ReelPlaybackLayer({
           ref={videoRef}
           src={rawSrc}
           poster={reel.thumbnail_url ?? undefined}
+          referrerPolicy="no-referrer"
           className="h-full w-full object-contain"
           playsInline
           loop
@@ -783,6 +784,29 @@ function ReelsPage() {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const isDesktop = useIsDesktop();
+
+  // Instagram CDN (fbcdn.net) rejects cross-origin video/poster requests that send a non-Instagram Referer
+  useLayoutEffect(() => {
+    if (typeof document === "undefined") return;
+    const existing = document.querySelector('meta[name="referrer"]');
+    const prevContent = existing?.getAttribute("content") ?? null;
+    const meta = existing ?? document.createElement("meta");
+    if (!existing) {
+      meta.setAttribute("name", "referrer");
+      document.head.appendChild(meta);
+    }
+    meta.setAttribute("content", "no-referrer");
+
+    return () => {
+      if (!existing) {
+        meta.remove();
+      } else if (prevContent !== null) {
+        existing.setAttribute("content", prevContent);
+      } else {
+        existing.removeAttribute("content");
+      }
+    };
+  }, []);
 
   // Enable real-time websocket subscription and auto-sync for reels
   const {
