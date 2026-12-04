@@ -166,7 +166,6 @@ function ReelPlaybackLayer({
           ref={videoRef}
           src={rawSrc}
           poster={reel.thumbnail_url ?? undefined}
-          referrerPolicy="no-referrer"
           className="h-full w-full object-contain"
           playsInline
           loop
