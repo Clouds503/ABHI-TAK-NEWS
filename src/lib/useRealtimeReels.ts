@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef, useCallback } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { Capacitor } from "@capacitor/core";
 import { supabase } from "@/integrations/supabase/client";
 import { syncInstagramReelsServerFn } from "@/lib/instagram.functions";
 
@@ -49,7 +50,11 @@ export function useRealtimeReels(options: UseRealtimeReelsOptions = { autoSync: 
         setIsSyncing(true);
         localStorage.setItem(LAST_REELS_SYNC_KEY, now.toString());
 
-        const res = await syncInstagramReelsServerFn();
+        const res = Capacitor.isNativePlatform()
+          ? await fetch("https://abhitak.in/api/public/sync-instagram")
+              .then((r) => r.json())
+              .catch(() => ({ success: false }))
+          : await syncInstagramReelsServerFn();
         if (res?.success) {
           setLastSyncTime(new Date());
           invalidateReelQueries();

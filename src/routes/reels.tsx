@@ -24,10 +24,10 @@ import { useI18n } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth";
 import {
   getInstagramReelMedia,
-  syncInstagramReelsServerFn,
   recordReelViewServerFn,
   getReelMetricsServerFn,
 } from "@/lib/instagram.functions";
+import { isInstagramCdnUrl } from "@/lib/instagram-media";
 import { useRealtimeReels } from "@/lib/useRealtimeReels";
 import { Button } from "@/components/ui/button";
 import { useDoubleTap } from "@/lib/useDoubleTap";
@@ -80,22 +80,30 @@ export function formatMetricCount(num: number | undefined | null): string {
   return num.toLocaleString();
 }
 
-function InstagramIframeReel({ reel, lang }: { reel: Reel; lang: string | null }) {
-  const openInstagram = () => {
-    const webUrl = `https://www.instagram.com/reel/${reel.shortcode}/`;
-    if (Capacitor.isNativePlatform()) {
-      window.location.href = `instagram://reel/${reel.shortcode}`;
-      setTimeout(() => {
-        window.open(webUrl, "_blank");
-      }, 500);
-    } else {
-      window.open(webUrl, "_blank", "noopener,noreferrer");
-    }
-  };
+function openInstagramReel(shortcode: string) {
+  const webUrl = `https://www.instagram.com/reel/${shortcode}/`;
+  if (Capacitor.isNativePlatform()) {
+    window.location.href = `instagram://reel/${shortcode}`;
+    setTimeout(() => {
+      window.open(webUrl, "_blank");
+    }, 500);
+  } else {
+    window.open(webUrl, "_blank", "noopener,noreferrer");
+  }
+}
 
+function InstagramIframeReel({
+  reel,
+  lang,
+  hideOpenButton = false,
+}: {
+  reel: Reel;
+  lang: string | null;
+  hideOpenButton?: boolean;
+}) {
   return (
-    <div className="relative flex h-full w-full flex-col items-center justify-center bg-black overflow-hidden px-2 py-4">
-      <div className="relative w-full max-w-[420px] aspect-[9/16] max-h-[84vh] rounded-2xl overflow-hidden shadow-2xl bg-neutral-900 border border-white/10 flex items-center justify-center">
+    <div className="relative flex h-full w-full flex-col items-center justify-center bg-black overflow-hidden px-3 pt-16 pb-4 lg:p-4">
+      <div className="relative w-full max-w-[420px] flex-1 min-h-0 max-h-[78vh] lg:max-h-[84vh] aspect-[9/16] rounded-2xl overflow-hidden shadow-2xl bg-neutral-900 border border-white/10 flex items-center justify-center">
         <iframe
           src={`https://www.instagram.com/reel/${reel.shortcode}/embed`}
           title={`Instagram Reel ${reel.shortcode}`}
@@ -104,21 +112,95 @@ function InstagramIframeReel({ reel, lang }: { reel: Reel; lang: string | null }
           allowFullScreen
         />
       </div>
-      <div className="absolute top-4 right-4 z-20">
-        <Button
-          type="button"
-          size="sm"
-          variant="secondary"
-          onClick={openInstagram}
-          className="gap-1.5 rounded-full bg-black/70 text-white border border-white/20 px-3 text-xs font-semibold backdrop-blur-md hover:bg-black/90 shadow-lg cursor-pointer"
-        >
-          <Instagram className="h-3.5 w-3.5 text-rose-500" />
-          {lang === "en" ? "Open in Instagram" : "Instagram पर देखें"}
-          <ExternalLink className="h-3 w-3 opacity-70" />
-        </Button>
-      </div>
+      {!hideOpenButton && (
+        <div className="mt-3 shrink-0 z-20">
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            onClick={() => openInstagramReel(reel.shortcode)}
+            className="gap-1.5 rounded-full bg-white/10 text-white border border-white/20 px-4 text-xs font-semibold backdrop-blur-md hover:bg-white/20 shadow-lg cursor-pointer"
+          >
+            <Instagram className="h-3.5 w-3.5 text-rose-500" />
+            {lang === "en" ? "Open in Instagram" : "Instagram पर देखें"}
+            <ExternalLink className="h-3 w-3 opacity-70" />
+          </Button>
+        </div>
+      )}
     </div>
   );
+}
+
+function ReelPlaybackLayer({
+  reel,
+  active,
+  lang,
+  rawSrc,
+  isLoadingMedia,
+  paused,
+  flash,
+  muted,
+  videoRef,
+  gesture,
+  onVideoError,
+  hideIframeOpenButton = false,
+}: {
+  reel: Reel;
+  active: boolean;
+  lang: string | null;
+  rawSrc: string | null;
+  isLoadingMedia: boolean;
+  paused: boolean;
+  flash: boolean;
+  muted: boolean;
+  videoRef: React.RefObject<HTMLVideoElement | null>;
+  gesture: ReturnType<typeof useDoubleTap>;
+  onVideoError: () => void;
+  hideIframeOpenButton?: boolean;
+}) {
+  if (rawSrc) {
+    return (
+      <div {...gesture} className="relative h-full w-full cursor-pointer select-none">
+        <video
+          key={rawSrc}
+          ref={videoRef}
+          src={rawSrc}
+          poster={reel.thumbnail_url ?? undefined}
+          className="h-full w-full object-contain"
+          playsInline
+          loop
+          muted={muted}
+          preload={active ? "auto" : "metadata"}
+          onError={onVideoError}
+        />
+        {(paused || flash) && (
+          <div className="pointer-events-none absolute inset-0 grid place-items-center">
+            <span className="grid h-20 w-20 place-items-center rounded-full bg-foreground/50 text-background backdrop-blur-sm">
+              {paused ? (
+                <Play className="h-9 w-9 fill-current" />
+              ) : (
+                <Pause className="h-9 w-9 fill-current" />
+              )}
+            </span>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  if (isLoadingMedia) {
+    return (
+      <div className="relative flex h-full w-full items-center justify-center bg-black">
+        <RefreshCw className="h-8 w-8 animate-spin text-rose-500/70" />
+      </div>
+    );
+  }
+
+  if (active) {
+    return <InstagramIframeReel reel={reel} lang={lang} hideOpenButton={hideIframeOpenButton} />;
+  }
+
+  return <div className="h-full w-full bg-black" />;
 }
 
 function ReelSlide({
@@ -146,12 +228,30 @@ function ReelSlide({
   const fetchMetrics = useServerFn(getReelMetricsServerFn);
   const recordViewServer = useServerFn(recordReelViewServerFn);
 
+  const isEphemeralDbUrl = isInstagramCdnUrl(reel.video_url);
+  const [primaryFailed, setPrimaryFailed] = useState(false);
+  const [fallbackFailed, setFallbackFailed] = useState(false);
+
   const { data: scrapedMedia, isLoading: isLoadingMedia } = useQuery({
     queryKey: ["instagram-reel-media", reel.shortcode],
-    queryFn: () => resolveMedia({ data: { shortcode: reel.shortcode } }),
-    staleTime: 5 * 60_000,
+    queryFn: async () => {
+      if (isNative) {
+        try {
+          const res = await fetch(
+            `https://abhitak.in/api/public/reel-media?shortcode=${encodeURIComponent(reel.shortcode)}`,
+          );
+          if (!res.ok) return { videoUrl: null as string | null };
+          const json = (await res.json()) as { videoUrl?: string | null };
+          return { videoUrl: json?.videoUrl ?? null };
+        } catch {
+          return { videoUrl: null as string | null };
+        }
+      }
+      return resolveMedia({ data: { shortcode: reel.shortcode } });
+    },
+    staleTime: 4 * 60_000,
     retry: 1,
-    enabled: !isNative && !reel.video_url,
+    enabled: !reel.video_url || isEphemeralDbUrl || primaryFailed,
   });
 
   // Query combined metrics (views & likes) from server function
@@ -161,13 +261,25 @@ function ReelSlide({
     staleTime: 30_000,
   });
 
-  const rawSrc = reel.video_url ?? scrapedMedia?.videoUrl ?? null;
-  const [videoFailed, setVideoFailed] = useState(false);
+  const freshUrl = !fallbackFailed ? (scrapedMedia?.videoUrl ?? null) : null;
+  const dbUrl = !primaryFailed ? reel.video_url : null;
+  const rawSrc = isEphemeralDbUrl
+    ? (freshUrl ?? (dbUrl && dbUrl !== scrapedMedia?.videoUrl ? dbUrl : null))
+    : (dbUrl ?? freshUrl);
   const [paused, setPaused] = useState(false);
   const [muted, setMuted] = useState(false);
   const [needsSound, setNeedsSound] = useState(false);
   const [flash, setFlash] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
+
+  const handleVideoError = () => {
+    if (rawSrc && rawSrc === reel.video_url && !primaryFailed) {
+      setPrimaryFailed(true);
+    }
+    if (rawSrc && rawSrc === scrapedMedia?.videoUrl && !fallbackFailed) {
+      setFallbackFailed(true);
+    }
+  };
 
   const [guestLiked, setGuestLiked] = useState(() => hasGuestLiked(`reel-${reel.id}`));
   const [heartPop, setHeartPop] = useState<{ show: boolean; x?: number; y?: number }>({
@@ -206,8 +318,12 @@ function ReelSlide({
   }, [active, reel.id, reel.shortcode, qc, recordViewServer]);
 
   useEffect(() => {
-    setVideoFailed(false);
-  }, [rawSrc]);
+    setPrimaryFailed(false);
+  }, [reel.id, reel.video_url]);
+
+  useEffect(() => {
+    setFallbackFailed(false);
+  }, [reel.id, scrapedMedia?.videoUrl]);
 
   useEffect(() => {
     const v = videoRef.current;
@@ -223,20 +339,20 @@ function ReelSlide({
       if (!v) return;
       if (document.hidden) {
         v.pause();
-      } else if (active && !paused && !videoFailed && rawSrc) {
+      } else if (active && !paused && rawSrc) {
         v.play().catch(() => {});
       }
     };
     document.addEventListener("visibilitychange", handleVisibility);
     return () => document.removeEventListener("visibilitychange", handleVisibility);
-  }, [active, paused, videoFailed, rawSrc]);
+  }, [active, paused, rawSrc]);
 
   // Video playback controller with strict cancellation and cleanup on active change
   useEffect(() => {
     const v = videoRef.current;
     if (!v) return;
 
-    if (!active || videoFailed || !rawSrc) {
+    if (!active || !rawSrc) {
       v.pause();
       return;
     }
@@ -257,8 +373,11 @@ function ReelSlide({
           setPaused(false);
           setNeedsSound(false);
         })
-        .catch(() => {
+        .catch((err: unknown) => {
           if (isCancelled) return;
+          const isAutoplayBlocked =
+            err instanceof DOMException && err.name === "NotAllowedError";
+          if (!isAutoplayBlocked) return;
           v.muted = true;
           setMuted(true);
           setNeedsSound(true);
@@ -280,7 +399,7 @@ function ReelSlide({
       isCancelled = true;
       v.pause();
     };
-  }, [active, videoFailed, rawSrc]);
+  }, [active, rawSrc]);
 
   const togglePlay = () => {
     const v = videoRef.current;
@@ -331,17 +450,7 @@ function ReelSlide({
     void trackEngagement("share", "reel", reel.id);
   };
 
-  const openInstagram = () => {
-    const webUrl = `https://www.instagram.com/reel/${reel.shortcode}/`;
-    if (Capacitor.isNativePlatform()) {
-      window.location.href = `instagram://reel/${reel.shortcode}`;
-      setTimeout(() => {
-        window.open(webUrl, "_blank");
-      }, 500);
-    } else {
-      window.open(webUrl, "_blank", "noopener,noreferrer");
-    }
-  };
+  const openInstagram = () => openInstagramReel(reel.shortcode);
 
   const gesture = useDoubleTap(
     (_e, point) => {
@@ -354,7 +463,7 @@ function ReelSlide({
     {
       latency: 280,
       onSingleTap: () => {
-        if (!videoFailed && rawSrc) {
+        if (rawSrc) {
           togglePlay();
         }
       },
@@ -374,42 +483,23 @@ function ReelSlide({
           />
 
           {/* Playback Layer */}
-          {rawSrc && !videoFailed ? (
-            <div {...gesture} className="relative h-full w-full cursor-pointer select-none">
-              <video
-                ref={videoRef}
-                src={rawSrc}
-                className="h-full w-full object-contain"
-                playsInline
-                loop
-                muted={muted}
-                preload={active ? "auto" : "metadata"}
-                onError={() => setVideoFailed(true)}
-              />
-              {(paused || flash) && (
-                <div className="pointer-events-none absolute inset-0 grid place-items-center">
-                  <span className="grid h-20 w-20 place-items-center rounded-full bg-foreground/50 text-background backdrop-blur-sm">
-                    {paused ? (
-                      <Play className="h-9 w-9 fill-current" />
-                    ) : (
-                      <Pause className="h-9 w-9 fill-current" />
-                    )}
-                  </span>
-                </div>
-              )}
-            </div>
-          ) : isLoadingMedia ? (
-            <div className="relative flex h-full w-full items-center justify-center bg-black">
-              <RefreshCw className="h-8 w-8 animate-spin text-rose-500/70" />
-            </div>
-          ) : active ? (
-            <InstagramIframeReel reel={reel} lang={lang} />
-          ) : (
-            <div className="h-full w-full bg-black" />
-          )}
+          <ReelPlaybackLayer
+            reel={reel}
+            active={active}
+            lang={lang}
+            rawSrc={rawSrc}
+            isLoadingMedia={isLoadingMedia}
+            paused={paused}
+            flash={flash}
+            muted={muted}
+            videoRef={videoRef}
+            gesture={gesture}
+            onVideoError={handleVideoError}
+            hideIframeOpenButton
+          />
 
           {/* Mute button on top right */}
-          {rawSrc && !videoFailed && (
+          {rawSrc && (
             <button
               type="button"
               onClick={() => setMuted((m) => !m)}
@@ -420,31 +510,33 @@ function ReelSlide({
             </button>
           )}
 
-          {/* Sound prompt banner */}
-          {needsSound && !videoFailed && rawSrc && (
-            <Button
-              type="button"
-              onClick={() => {
-                const v = videoRef.current;
-                setMuted(false);
-                setNeedsSound(false);
-                if (v) {
-                  v.muted = false;
-                  void v.play().catch(() => {});
-                }
-              }}
-              className="absolute bottom-16 left-4 z-20 h-10 gap-2 rounded-full bg-primary px-4 text-xs font-semibold text-white shadow-lg"
-            >
-              <Volume2 className="h-4 w-4" />
-              {lang === "en" ? "Turn on sound" : "आवाज़ चालू करें"}
-            </Button>
-          )}
-
-          {/* Reel Caption */}
-          {reel.caption && (
-            <p className="pointer-events-none absolute bottom-4 left-4 right-4 z-20 line-clamp-3 rounded-lg bg-black/60 p-3 text-sm font-medium text-white backdrop-blur-xs drop-shadow-md">
-              {reel.caption}
-            </p>
+          {/* Sound prompt + Caption stack */}
+          {rawSrc && (needsSound || reel.caption) && (
+            <div className="pointer-events-none absolute bottom-4 left-4 right-4 z-20 flex flex-col items-start gap-2">
+              {needsSound && (
+                <Button
+                  type="button"
+                  onClick={() => {
+                    const v = videoRef.current;
+                    setMuted(false);
+                    setNeedsSound(false);
+                    if (v) {
+                      v.muted = false;
+                      void v.play().catch(() => {});
+                    }
+                  }}
+                  className="pointer-events-auto h-10 gap-2 rounded-full bg-primary px-4 text-xs font-semibold text-white shadow-lg"
+                >
+                  <Volume2 className="h-4 w-4" />
+                  {lang === "en" ? "Turn on sound" : "आवाज़ चालू करें"}
+                </Button>
+              )}
+              {reel.caption && (
+                <p className="line-clamp-3 rounded-lg bg-black/60 p-3 text-sm font-medium text-white backdrop-blur-xs drop-shadow-md">
+                  {reel.caption}
+                </p>
+              )}
+            </div>
           )}
         </div>
 
@@ -550,42 +642,22 @@ function ReelSlide({
       />
 
       {/* Playback Layer */}
-      {rawSrc && !videoFailed ? (
-        <div {...gesture} className="relative h-full w-full cursor-pointer select-none">
-          <video
-            ref={videoRef}
-            src={rawSrc}
-            className="h-full w-full object-contain"
-            playsInline
-            loop
-            muted={muted}
-            preload={active ? "auto" : "metadata"}
-            onError={() => setVideoFailed(true)}
-          />
-          {(paused || flash) && (
-            <div className="pointer-events-none absolute inset-0 grid place-items-center">
-              <span className="grid h-20 w-20 place-items-center rounded-full bg-foreground/50 text-background backdrop-blur-sm">
-                {paused ? (
-                  <Play className="h-9 w-9 fill-current" />
-                ) : (
-                  <Pause className="h-9 w-9 fill-current" />
-                )}
-              </span>
-            </div>
-          )}
-        </div>
-      ) : isLoadingMedia ? (
-        <div className="relative flex h-full w-full items-center justify-center bg-black">
-          <RefreshCw className="h-8 w-8 animate-spin text-rose-500/70" />
-        </div>
-      ) : active ? (
-        <InstagramIframeReel reel={reel} lang={lang} />
-      ) : (
-        <div className="h-full w-full bg-black" />
-      )}
+      <ReelPlaybackLayer
+        reel={reel}
+        active={active}
+        lang={lang}
+        rawSrc={rawSrc}
+        isLoadingMedia={isLoadingMedia}
+        paused={paused}
+        flash={flash}
+        muted={muted}
+        videoRef={videoRef}
+        gesture={gesture}
+        onVideoError={handleVideoError}
+      />
 
       {/* Right Action Rail (Mobile) */}
-      {rawSrc && !videoFailed && (
+      {rawSrc && (
         <div className="absolute right-3 bottom-[max(5rem,calc(env(safe-area-inset-bottom)+5rem))] z-30 flex flex-col items-center gap-4">
           {/* Like Button */}
           <button
@@ -657,31 +729,33 @@ function ReelSlide({
         </div>
       )}
 
-      {/* Sound prompt banner if muted autoplay */}
-      {needsSound && !videoFailed && rawSrc && (
-        <Button
-          type="button"
-          onClick={() => {
-            const v = videoRef.current;
-            setMuted(false);
-            setNeedsSound(false);
-            if (v) {
-              v.muted = false;
-              void v.play().catch(() => {});
-            }
-          }}
-          className="absolute bottom-[max(5rem,calc(env(safe-area-inset-bottom)+5rem))] left-4 z-20 h-10 gap-2 rounded-full bg-primary px-4 text-xs font-semibold text-white shadow-lg"
-        >
-          <Volume2 className="h-4 w-4" />
-          {lang === "en" ? "Turn on sound" : "आवाज़ चालू करें"}
-        </Button>
-      )}
-
-      {/* Reel Caption */}
-      {rawSrc && !videoFailed && reel.caption && (
-        <p className="pointer-events-none absolute bottom-[max(1.5rem,env(safe-area-inset-bottom))] left-4 right-20 z-20 line-clamp-3 text-sm font-medium text-white drop-shadow-md">
-          {reel.caption}
-        </p>
+      {/* Sound prompt + Caption stack (Mobile) */}
+      {rawSrc && (needsSound || reel.caption) && (
+        <div className="pointer-events-none absolute bottom-[max(1.5rem,env(safe-area-inset-bottom))] left-4 right-20 z-20 flex flex-col items-start gap-2">
+          {needsSound && (
+            <Button
+              type="button"
+              onClick={() => {
+                const v = videoRef.current;
+                setMuted(false);
+                setNeedsSound(false);
+                if (v) {
+                  v.muted = false;
+                  void v.play().catch(() => {});
+                }
+              }}
+              className="pointer-events-auto h-10 gap-2 rounded-full bg-primary px-4 text-xs font-semibold text-white shadow-lg"
+            >
+              <Volume2 className="h-4 w-4" />
+              {lang === "en" ? "Turn on sound" : "आवाज़ चालू करें"}
+            </Button>
+          )}
+          {reel.caption && (
+            <p className="line-clamp-3 text-sm font-medium text-white drop-shadow-md">
+              {reel.caption}
+            </p>
+          )}
+        </div>
       )}
     </div>
   );

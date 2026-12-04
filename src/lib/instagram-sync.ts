@@ -1,4 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import {
+  allowedInstagramMediaUrl,
+  decodeJsonString,
+  isInstagramCdnUrl,
+} from "@/lib/instagram-media";
 
 export const INSTAGRAM_USERNAME = "abhitaknews";
 export const INSTAGRAM_PROFILE_URL = `https://www.instagram.com/${INSTAGRAM_USERNAME}/`;
@@ -162,19 +167,9 @@ export const VERIFIED_ABHITAK_REELS: InstagramReelItem[] = [
   },
 ];
 
-function decodeJsonString(value: string): string | null {
-  try {
-    const decoded = JSON.parse(`"${value}"`) as unknown;
-    if (typeof decoded !== "string") return null;
-    return decoded
-      .replace(/\\\//g, "/")
-      .replace(/\\u([0-9a-f]{4})/gi, (_, hex: string) =>
-        String.fromCharCode(Number.parseInt(hex, 16)),
-      );
-  } catch {
-    return null;
-  }
-}
+const EMBED_MEDIA_CACHE_TTL_MS = 5 * 60_000;
+const EMBED_MEDIA_CACHE_MAX = 200;
+const embedMediaCache = new Map<string, { videoUrl: string | null; expiresAt: number }>();
 
 /**
  * Extracts Instagram shortcode from an arbitrary link or code.
@@ -249,16 +244,39 @@ export async function fetchInstagramEmbedInfo(shortcode: string): Promise<{
     const m2 = html.match(/"video_url":"((?:\\.|[^"\\])*)"/);
     const raw = m1?.[1] || m2?.[1];
     if (raw) {
-      const decoded = decodeJsonString(raw);
-      if (decoded && decoded.startsWith("https://")) {
-        videoUrl = decoded;
-      }
+      videoUrl = allowedInstagramMediaUrl(decodeJsonString(raw));
     }
 
     return { caption, posterUrl, videoUrl };
   } catch {
     return { caption: null, posterUrl: null, videoUrl: null };
   }
+}
+
+/**
+ * Resolves a validated, playable Instagram MP4 URL for a shortcode with short-lived caching.
+ */
+export async function resolveInstagramReelMedia(
+  shortcode: string,
+): Promise<{ videoUrl: string | null }> {
+  const now = Date.now();
+  const cached = embedMediaCache.get(shortcode);
+  if (cached && cached.expiresAt > now) {
+    return { videoUrl: cached.videoUrl };
+  }
+
+  const info = await fetchInstagramEmbedInfo(shortcode);
+  if (info.videoUrl) {
+    if (embedMediaCache.size >= EMBED_MEDIA_CACHE_MAX) {
+      const oldestKey = embedMediaCache.keys().next().value;
+      if (oldestKey) embedMediaCache.delete(oldestKey);
+    }
+    embedMediaCache.set(shortcode, {
+      videoUrl: info.videoUrl,
+      expiresAt: now + EMBED_MEDIA_CACHE_TTL_MS,
+    });
+  }
+  return { videoUrl: info.videoUrl };
 }
 
 /**
@@ -434,12 +452,22 @@ export async function syncInstagramReelsToDatabase(
         existing?.thumbnail_url ??
         null;
 
-      if (!itemCaption || !itemThumbnail || !item.videoUrl) {
+      const hasPermanentVideo = Boolean(
+        existing?.video_url && !isInstagramCdnUrl(existing.video_url),
+      );
+      let itemVideoUrl =
+        item.videoUrl?.trim() ??
+        item.video_url?.trim() ??
+        (hasPermanentVideo ? existing?.video_url : null);
+
+      if (!itemCaption || !itemThumbnail || (!hasPermanentVideo && !itemVideoUrl)) {
         try {
           const info = await fetchInstagramEmbedInfo(item.shortcode);
           if (!itemCaption && info.caption) itemCaption = info.caption.slice(0, 500);
           if (!itemThumbnail && info.posterUrl) itemThumbnail = info.posterUrl;
-          if (!item.videoUrl && info.videoUrl) item.videoUrl = info.videoUrl;
+          if (!hasPermanentVideo && !itemVideoUrl && info.videoUrl) {
+            itemVideoUrl = info.videoUrl;
+          }
         } catch {
           // non-fatal
         }
@@ -463,10 +491,9 @@ export async function syncInstagramReelsToDatabase(
         payload["thumbnail_url"] = itemThumbnail;
       }
 
-      const videoUrl =
-        item.videoUrl?.trim() ??
-        item.video_url?.trim() ??
-        existing?.video_url;
+      const videoUrl = hasPermanentVideo
+        ? existing?.video_url
+        : (itemVideoUrl ?? existing?.video_url);
       if (videoUrl) {
         payload["video_url"] = videoUrl;
       }
